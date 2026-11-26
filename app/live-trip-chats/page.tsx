@@ -628,7 +628,11 @@ currentUserUid !==
                         text-zinc-400
                       "
                     >
-                      {chat.members?.length || 0} rider(s) in chat
+                      {Array.isArray(chat.participants)
+  ? chat.participants.filter(
+      (uid: string) => uid !== chat.ownerUid
+    ).length
+  : 0} rider(s) in chat
                     </p>
 
 

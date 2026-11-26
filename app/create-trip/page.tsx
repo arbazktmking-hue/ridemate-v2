@@ -2783,50 +2783,43 @@ if (
           true
         );
 
+        
         /*
         =====================================================
         DELETE RELATED RIDE REQUESTS
         =====================================================
         */
 
-        try {
-          const requestsQuery =
-            query(
-              collection(
-                db,
-                "rideRequests"
-              ),
-              where(
-                "tripId",
-                "==",
-                editId
-              )
-            );
+        const requestsQuery = query(
+          collection(db, "rideRequests"),
+          where("tripOwnerUid", "==", currentUid)
+        );
 
-          const requestsSnapshot =
-            await getDocs(
-              requestsQuery
-            );
+        const requestsSnapshot = await getDocs(
+          requestsQuery
+        );
 
-          await Promise.all(
-            requestsSnapshot.docs.map(
-              async (
-                requestDoc
-              ) => {
-                await deleteDoc(
-                  requestDoc.ref
-                );
-              }
-            )
+        const relatedRequests =
+          requestsSnapshot.docs.filter(
+            (requestDoc) =>
+              requestDoc.data().tripId === editId
           );
-        } catch (
-          requestError
-        ) {
-          console.warn(
-            "Could not delete related ride requests:",
-            requestError
-          );
-        }
+
+        await Promise.all(
+          relatedRequests.map((requestDoc) =>
+            deleteDoc(requestDoc.ref)
+          )
+        );
+
+        /*
+        =====================================================
+        DELETE LIVE TRIP CHAT
+        =====================================================
+        */
+
+        await deleteDoc(
+          doc(db, "tripChats", editId)
+        );
 
         /*
         =====================================================
@@ -2834,17 +2827,14 @@ if (
         =====================================================
         */
 
-        await deleteDoc(
-          tripRef
-        );
+        await deleteDoc(tripRef);
 
         alert(
-          "🗑️ Trip deleted successfully!"
+          "🗑️ Trip, related requests and Live Trip Chat deleted successfully!"
         );
 
-        router.push(
-          "/my-rides"
-        );
+        router.push("/my-rides");
+
       } catch (error) {
         console.error(
           "Failed to delete trip:",
