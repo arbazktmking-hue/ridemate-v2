@@ -1,0 +1,15 @@
+
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ridemate.fun.app",
+      "sha256_cert_fingerprints": [
+        "41:B8:80:84:9F:44:0B:0D:78:F2:EF:8D:27:87:A0:EF:58:3A:82:8C:47:4D:D7:F3:E7:AB:76:E6:8D:73:0E:55"
+      ]
+    }
+  }
+]
