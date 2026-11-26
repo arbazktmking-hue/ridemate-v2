@@ -16,6 +16,7 @@ import {
   where,
   orderBy,
   updateDoc,
+  arrayUnion,
   limit,
 } from "firebase/firestore";
 
@@ -796,62 +797,23 @@ const deleteAccount = async () => {
      OPEN POST
   ========================================================= */
 
-  const openPost = async (
-    post: any
-  ) => {
-    setSelectedPost(post);
+  
+const openPost = async (post: any) => {
+  setSelectedPost(post);
 
-    setEditingPost(false);
+  setEditingPost(false);
 
-    setEditedCaption(
-      post.caption || ""
-    );
+  setEditedCaption(post.caption || "");
 
-    setNewComment("");
+  setNewComment("");
 
-    try {
-      const q =
-        query(
-          collection(
-            db,
-            "comments"
-          ),
-          where(
-            "postId",
-            "==",
-            post.id
-          ),
-          orderBy(
-            "createdAt",
-            "asc"
-          )
-        );
+  // Load comments directly from the feedPosts document
+  const comments = Array.isArray(post.comments)
+    ? post.comments
+    : [];
 
-      const snapshot =
-        await getDocs(q);
-
-      const comments =
-        snapshot.docs.map(
-          (commentDoc) => ({
-            id:
-              commentDoc.id,
-
-            ...commentDoc.data(),
-          })
-        );
-
-      setPostComments(
-        comments
-      );
-    } catch (error) {
-      console.error(
-        "Failed to load comments:",
-        error
-      );
-
-      setPostComments([]);
-    }
-  };
+  setPostComments(comments);
+};
 
   /* =========================================================
      EDIT POST
@@ -1094,70 +1056,89 @@ const deleteAccount = async () => {
      ADD COMMENT
   ========================================================= */
 
-  const addCommentToPost =
-    async () => {
-      if (
-        blockedAdminAction(
-          "comment on posts"
-        )
-      ) {
-        return;
-      }
-
-      if (!newComment.trim()) {
-        return;
-      }
-
-      if (!currentUser?.name) {
-        return;
-      }
-
-      if (!selectedPost) {
-        return;
-      }
-
-      try {
-        await addDoc(
-  collection(
-    db,
-    "comments"
-  ),
-  {
-    postId:
-      selectedPost.id,
-
-    user:
-      currentUser.name,
-
-    userId:
-      currentUser.uid,
-
-    text:
-      newComment.trim(),
-
-    image:
-      currentUser.image ||
-      "",
-
-    createdAt:
-      Date.now(),
+  
+const addCommentToPost = async () => {
+  if (
+    blockedAdminAction("comment on posts")
+  ) {
+    return;
   }
-);
 
-        setNewComment("");
+  if (!newComment.trim()) return;
 
-        await openPost(
-          selectedPost
-        );
-      } catch (error) {
-        console.error(
-          "Failed to add comment:",
-          error
-        );
-      }
+  if (!currentUser?.name) return;
+
+  if (!selectedPost) return;
+
+  const firebaseUser = auth.currentUser;
+
+  if (!firebaseUser) {
+    alert("Please login first.");
+    return;
+  }
+
+  try {
+    const newCommentData = {
+      user:
+        firebaseUser.displayName ||
+        currentUser.name ||
+        "RideMate User",
+
+      userId: firebaseUser.uid,
+
+      image: currentUser.image || "",
+
+      text: newComment.trim(),
+
+      createdAt: Date.now(),
     };
 
-  
+    // Save using the SAME method as Home Feed
+    await updateDoc(
+      doc(db, "feedPosts", selectedPost.id),
+      {
+        comments: arrayUnion(newCommentData),
+      }
+    );
+
+    // Update comments popup immediately
+    const updatedComments = [
+      ...(Array.isArray(selectedPost.comments)
+        ? selectedPost.comments
+        : []),
+      newCommentData,
+    ];
+
+    setPostComments(updatedComments);
+
+    setSelectedPost({
+      ...selectedPost,
+      comments: updatedComments,
+    });
+
+    // Update profile posts
+    setRiderPosts((prev) =>
+      prev.map((post) =>
+        post.id === selectedPost.id
+          ? {
+              ...post,
+              comments: updatedComments,
+            }
+          : post
+      )
+    );
+
+    setNewComment("");
+
+  } catch (error) {
+    console.error(
+      "Failed to add comment:",
+      error
+    );
+
+    alert("Failed to add comment. Please try again.");
+  }
+};
   /* =========================================================
      CURRENT USER + FOLLOW STATUS + COUNTS
      UID-first matching with legacy username fallback.

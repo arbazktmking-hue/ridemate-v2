@@ -11,7 +11,8 @@ import {
   limit,
   startAfter,
   where,
-  doc,
+    doc,
+  getDoc,
   updateDoc,
   arrayUnion,
   arrayRemove,
@@ -1425,12 +1426,34 @@ recipientUid: trip.userId,
         return false;
       }
 
-      const uid =
-        firebaseUser.uid;
+      const uid = firebaseUser.uid;
 
-      const userName =
-        firebaseUser.displayName ||
-        getActiveUserName();
+// Get the latest RideMate username from Firestore
+const userDocRef = doc(db, "users", uid);
+const userDocSnap = await getDoc(userDocRef);
+
+const userProfile = userDocSnap.exists()
+  ? userDocSnap.data()
+  : {};
+
+// Get the saved local user as a fallback
+let savedUser: any = {};
+
+try {
+  savedUser = JSON.parse(
+    localStorage.getItem("ridemateUser") || "{}"
+  );
+} catch {
+  savedUser = {};
+}
+
+// RideMate username takes priority over Firebase displayName
+const userName =
+  userProfile.username ||
+  savedUser.username ||
+  savedUser.name ||
+  firebaseUser.displayName ||
+  "RideMate User";
 
       if (!uid) {
         alert(
