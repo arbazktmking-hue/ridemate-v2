@@ -1356,7 +1356,7 @@ export default function FeedPage() {
           {
             user:
               trip.userName,
-
+recipientUid: trip.userId,
             text:
               `${userName || "Someone"} liked your post ❤️`,
 
@@ -1529,7 +1529,7 @@ export default function FeedPage() {
           {
             user:
               trip.userName,
-
+recipientUid: trip.userId,
             text:
               `${userName || "Someone"} commented on your post 💬`,
 

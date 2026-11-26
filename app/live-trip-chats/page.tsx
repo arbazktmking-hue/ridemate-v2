@@ -128,7 +128,8 @@ export default function LiveTripChatsPage() {
         ===================================================== */
 
         let currentUserUid = "";
-
+// Wait until Firebase restores the authenticated session.
+await auth.authStateReady();
 if (
   activeAdminView?.active &&
   activeAdminView.userName

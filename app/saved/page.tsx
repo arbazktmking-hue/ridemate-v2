@@ -24,6 +24,7 @@ import {
   arrayUnion,
   addDoc,
   deleteDoc,
+  runTransaction,
 } from "firebase/firestore";
 
 import { db, auth } from "../firebase";
@@ -493,117 +494,104 @@ useEffect(() => {
 };
 
 
-  /* =========================================================
-     LIKE
-  ========================================================= */
+  
+/* =========================================================
+   LIKE
+========================================================= */
 
-  const likeTrip = async (
-    id: string,
-    currentLikes: number
-  ) => {
+const likeTrip = async (
+  id: string,
+  currentLikes: number
+) => {
+  if (blockedAdminAction("like trips")) {
+    return;
+  }
 
-    if (
-      blockedAdminAction(
-        "like trips"
-      )
-    ) {
+  const firebaseUser = auth.currentUser;
 
-      return;
+  if (!firebaseUser) {
+    alert("Please login to like this trip.");
+    return;
+  }
 
-    }
+  try {
+    const tripRef = doc(db, "trips", id);
 
+    const currentUser = JSON.parse(
+      localStorage.getItem("ridemateUser") || "{}"
+    );
 
-    try {
+    // Record the like using the Firebase UID.
+    const result = await runTransaction(db, async (transaction) => {
+      const tripSnapshot = await transaction.get(tripRef);
 
-      const tripRef =
-        doc(
-          db,
-          "trips",
-          id
-        );
-
-
-      await updateDoc(
-        tripRef,
-        {
-          likes:
-            currentLikes + 1,
-        }
-      );
-
-
-      const currentUser =
-        JSON.parse(
-          localStorage.getItem(
-            "ridemateUser"
-          ) || "{}"
-        );
-
-
-      const trip =
-        trips.find(
-          (t) =>
-            t.id === id
-        );
-
-
-      if (
-        trip &&
-        trip.userName !==
-          currentUser.name
-      ) {
-
-        await addDoc(
-          collection(
-            db,
-            "notifications"
-          ),
-          {
-
-            user:
-              trip.userName,
-
-            text:
-              `${currentUser.name} liked your trip ❤️`,
-
-            createdAt:
-              Date.now(),
-
-            read:
-              false,
-
-          }
-        );
-
+      if (!tripSnapshot.exists()) {
+        throw new Error("Trip not found.");
       }
 
+      const tripData = tripSnapshot.data();
 
-      setTrips(
-        (prevTrips) =>
-          prevTrips.map(
-            (trip) =>
-              trip.id === id
-                ? {
-                    ...trip,
+      const likedBy = Array.isArray(tripData.likedBy)
+        ? tripData.likedBy
+        : [];
 
-                    likes:
-                      currentLikes +
-                      1,
-                  }
-                : trip
-          )
-      );
+      const likes = Number(tripData.likes) || 0;
 
-    } catch (error) {
+      // Prevent the same account from liking twice.
+      if (likedBy.includes(firebaseUser.uid)) {
+        return {
+          likes,
+          didLike: false,
+        };
+      }
 
-      console.error(
-        "Like error:",
-        error
-      );
+      const updatedLikes = likes + 1;
 
+      transaction.update(tripRef, {
+        likedBy: arrayUnion(firebaseUser.uid),
+        likes: updatedLikes,
+      });
+
+      return {
+        likes: updatedLikes,
+        didLike: true,
+      };
+    });
+
+    // Update the screen.
+    setTrips((prevTrips) =>
+      prevTrips.map((trip) =>
+        trip.id === id
+          ? {
+              ...trip,
+              likes: result.likes,
+            }
+          : trip
+      )
+    );
+
+    // Send notification only for a new like.
+    const trip = trips.find((t) => t.id === id);
+
+    if (
+      result.didLike &&
+      trip &&
+      trip.uid &&
+      trip.userName !== currentUser.name
+    ) {
+      await addDoc(collection(db, "notifications"), {
+        recipientUid: trip.uid,
+        actorUid: firebaseUser.uid,
+        user: trip.userName,
+        text: `${currentUser.name} liked your trip ❤️`,
+        createdAt: Date.now(),
+        read: false,
+      });
     }
-
-  };
+  } catch (error) {
+    console.error("Like error:", error);
+  }
+};
 
 
   /* =========================================================
@@ -654,18 +642,11 @@ useEffect(() => {
 
 
       const newComment = {
-
-        user:
-          user.name,
-
-        image:
-          user.image ||
-          "",
-
-        text:
-          commentText,
-
-      };
+  user: user.name,
+  userId: auth.currentUser?.uid || "",
+  image: user.image || "",
+  text: commentText,
+};
 
 
       await updateDoc(
@@ -699,11 +680,10 @@ useEffect(() => {
             "notifications"
           ),
           {
-
-            user:
-              trip.userName,
-
-            text:
+  recipientUid: trip.uid,
+  actorUid: auth.currentUser?.uid || "",
+  user: trip.userName,
+  text:
               `${user.name} commented on your trip 💬`,
 
             createdAt:
@@ -754,219 +734,126 @@ useEffect(() => {
      REQUEST TO JOIN
   ========================================================= */
 
-  const requestToJoin =
-    async (
-      trip: any
-    ) => {
+  
+  /* =========================================================
+     REQUEST TO JOIN
+  ========================================================= */
 
-      if (
-        blockedAdminAction(
-          "join rides"
-        )
-      ) {
+  const requestToJoin = async (trip: any) => {
+    if (blockedAdminAction("join rides")) {
+      return;
+    }
 
+    try {
+      const currentUser = JSON.parse(
+        localStorage.getItem("ridemateUser") || "{}"
+      );
+
+      if (!currentUser.name) {
+        alert("Please login first.");
         return;
-
       }
 
-
-      try {
-
-        const currentUser =
-          JSON.parse(
-            localStorage.getItem(
-              "ridemateUser"
-            ) || "{}"
-          );
-
-
-        if (!currentUser.name) {
-
-          alert(
-            "Please login first."
-          );
-
-          return;
-
-        }
-
-
-        if (
-          currentUser.name ===
-          trip.userName
-        ) {
-
-          alert(
-            "You cannot join your own ride."
-          );
-
-          return;
-
-        }
-
-
-        const existingRequests =
-          await getDocs(
-            collection(
-              db,
-              "rideRequests"
-            )
-          );
-
-
-        let alreadyRequested =
-          false;
-
-
-        existingRequests.forEach(
-          (requestDoc) => {
-
-            const request =
-              requestDoc.data();
-
-
-            if (
-              request.tripId ===
-                trip.id &&
-              request.requester ===
-                currentUser.name &&
-              request.status ===
-                "pending"
-            ) {
-
-              alreadyRequested =
-                true;
-
-            }
-
-          }
-        );
-
-
-        if (
-          alreadyRequested
-        ) {
-
-          alert(
-            "Request already sent 🚀"
-          );
-
-          return;
-
-        }
-
-
-        await addDoc(
-          collection(
-            db,
-            "rideRequests"
-          ),
-          {
-
-            tripId:
-              trip.id,
-
-            tripOwner:
-              trip.userName,
-
-            requester:
-              currentUser.name,
-
-            requesterImage:
-              currentUser.image ||
-              "",
-
-            destination:
-              trip.destination ||
-              "",
-
-            startLocation:
-              trip.startLocation ||
-              "",
-
-            startCity:
-              trip.startCity ||
-              trip.cityName ||
-              trip.city ||
-              "",
-
-            distance:
-              trip.distance ||
-              "",
-
-            bike:
-              trip.bike ||
-              "",
-
-            tripDate:
-              trip.tripDate ||
-              "",
-
-            tripPrice:
-              trip.tripPrice ||
-              "",
-
-            rideType:
-              trip.rideType ||
-              "individual",
-
-            createdAt:
-              Date.now(),
-
-            status:
-              "pending",
-
-          }
-        );
-
-
-        await addDoc(
-          collection(
-            db,
-            "notifications"
-          ),
-          {
-
-            user:
-              trip.userName,
-
-            text:
-              trip.rideType ===
-              "group"
-                ? `${currentUser.name} wants to join your group ride 🏍️`
-                : `${currentUser.name} wants to join as your pillion 🪖`,
-
-            createdAt:
-              Date.now(),
-
-            read:
-              false,
-
-          }
-        );
-
-
-        alert(
-          "Ride request sent 🚀"
-        );
-
-      } catch (error) {
-
-        console.error(
-          "Join ride error:",
-          error
-        );
-
-
-        alert(
-          "Something went wrong. Please try again."
-        );
-
+      if (currentUser.name === trip.userName) {
+        alert("You cannot join your own ride.");
+        return;
       }
 
-    };
+      // Get the currently authenticated Firebase user
+      const firebaseUser = auth.currentUser;
 
+      if (!firebaseUser) {
+        alert("Please login again.");
+        return;
+      }
 
+      const existingRequests = await getDocs(
+        collection(db, "rideRequests")
+      );
+
+      let alreadyRequested = false;
+
+      existingRequests.forEach((requestDoc) => {
+        const request = requestDoc.data();
+
+        if (
+          request.tripId === trip.id &&
+          (
+            request.requesterUid === firebaseUser.uid ||
+            request.requester === currentUser.name
+          ) &&
+          request.status === "pending"
+        ) {
+          alreadyRequested = true;
+        }
+      });
+
+      if (alreadyRequested) {
+        alert("Request already sent 🚀");
+        return;
+      }
+
+      // Create ride request with Firebase UIDs
+      await addDoc(
+        collection(db, "rideRequests"),
+        {
+          tripId: trip.id,
+
+          // Firebase UIDs for account deletion
+          requesterUid: firebaseUser.uid,
+          tripOwnerUid: trip.uid,
+
+          tripOwner: trip.userName,
+          requester: currentUser.name,
+
+          requesterImage: currentUser.image || "",
+
+          destination: trip.destination || "",
+          startLocation: trip.startLocation || "",
+
+          startCity:
+            trip.startCity ||
+            trip.cityName ||
+            trip.city ||
+            "",
+
+          distance: trip.distance || "",
+          bike: trip.bike || "",
+          tripDate: trip.tripDate || "",
+          tripPrice: trip.tripPrice || "",
+
+          rideType: trip.rideType || "individual",
+
+          createdAt: Date.now(),
+          status: "pending",
+        }
+      );
+
+      // Create notification with Firebase UIDs
+      await addDoc(
+        collection(db, "notifications"),
+        {
+          recipientUid: trip.uid,
+          actorUid: firebaseUser.uid,
+          user: trip.userName,
+
+          text:
+            trip.rideType === "group"
+              ? `${currentUser.name} wants to join your group ride 🏍️`
+              : `${currentUser.name} wants to join as your pillion 🪖`,
+
+          createdAt: Date.now(),
+          read: false,
+        }
+      );
+
+      alert("Ride request sent 🚀");
+    } catch (error) {
+      console.error("Join ride error:", error);
+
+      alert("Something went wrong. Please try again.");
+    }
+  };
   /* =========================================================
      COMMENTS TOGGLE
   ========================================================= */

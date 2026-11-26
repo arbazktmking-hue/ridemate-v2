@@ -1,22 +1,17 @@
+
 "use client";
 
 import "./globals.css";
-
 import Navbar from "./components/Navbar";
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   usePathname,
   useRouter,
 } from "next/navigation";
 
-import {
-  onAuthStateChanged,
-} from "firebase/auth";
+import { onAuthStateChanged } from "firebase/auth";
 
 import { auth } from "./firebase";
 
@@ -25,110 +20,81 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const pathname =
-    usePathname();
+  const pathname = usePathname();
+  const router = useRouter();
 
-  const router =
-    useRouter();
+  const [checkingAccess, setCheckingAccess] = useState(true);
 
-  const [checkingAccess, setCheckingAccess] =
-    useState(true);
+  // =========================================================
+  // PUBLIC ROUTES - NO LOGIN REQUIRED
+  // =========================================================
+
+  const isPublicRoute =
+    pathname === "/login" ||
+    pathname === "/privacy-policy" ||
+    pathname === "/delete-account";
 
   // =========================================================
   // ROUTE / TERMS ACCESS CONTROL
   // =========================================================
 
   useEffect(() => {
-    const unsubscribe =
-      onAuthStateChanged(
-        auth,
-        (firebaseUser) => {
-          // -------------------------------------------------
-          // LOGIN PAGE IS ALWAYS PUBLIC
-          // -------------------------------------------------
 
-          if (
-            pathname === "/login"
-          ) {
-            setCheckingAccess(false);
-            return;
-          }
+    // Public pages do not require authentication.
+    if (isPublicRoute) {
+      setCheckingAccess(false);
+      return;
+    }
 
-          // -------------------------------------------------
-          // EVERYTHING ELSE REQUIRES GOOGLE AUTH
-          // -------------------------------------------------
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (firebaseUser) => {
 
-          if (!firebaseUser) {
-            setCheckingAccess(false);
-
-            router.replace(
-              "/login"
-            );
-
-            return;
-          }
-
-          // -------------------------------------------------
-          // TERMS PAGE IS AVAILABLE TO AUTHENTICATED USERS
-          // -------------------------------------------------
-
-          if (
-            pathname === "/terms"
-          ) {
-            setCheckingAccess(false);
-            return;
-          }
-
-          // -------------------------------------------------
-          // CHECK USER-SPECIFIC TERMS ACCEPTANCE
-          // -------------------------------------------------
-
-          const accepted =
-            localStorage.getItem(
-              `termsAccepted_${firebaseUser.uid}`
-            ) === "true";
-
-          if (!accepted) {
-            setCheckingAccess(false);
-
-            router.replace(
-              "/terms"
-            );
-
-            return;
-          }
-
-          // -------------------------------------------------
-          // USER IS AUTHENTICATED + TERMS ACCEPTED
-          // -------------------------------------------------
-
+        // Everything else requires Google authentication.
+        if (!firebaseUser) {
           setCheckingAccess(false);
+          router.replace("/login");
+          return;
         }
-      );
+
+        // Terms page is available to authenticated users.
+        if (pathname === "/terms") {
+          setCheckingAccess(false);
+          return;
+        }
+
+        // Check user-specific Terms acceptance.
+        const accepted =
+          localStorage.getItem(
+            `termsAccepted_${firebaseUser.uid}`
+          ) === "true";
+
+        if (!accepted) {
+          setCheckingAccess(false);
+          router.replace("/terms");
+          return;
+        }
+
+        // User is authenticated and has accepted Terms.
+        setCheckingAccess(false);
+      }
+    );
 
     return () => {
       unsubscribe();
     };
-  }, [
-    pathname,
-    router,
-  ]);
+
+  }, [pathname, router, isPublicRoute]);
 
   // =========================================================
-  // DON'T SHOW APP / NAVBAR WHILE ACCESS IS BEING CHECKED
+  // ACCESS CHECKING SCREEN
   // =========================================================
 
-  if (
-    checkingAccess &&
-    pathname !== "/login"
-  ) {
+  if (checkingAccess && !isPublicRoute) {
     return (
       <html lang="en">
         <head>
-          <link
-            rel="manifest"
-            href="/manifest.json"
-          />
+          <link rel="manifest" href="/manifest.json" />
 
           <meta
             name="theme-color"
@@ -141,42 +107,14 @@ export default function RootLayout({
           />
         </head>
 
-        <body
-          className="
-            bg-black
-            text-white
-          "
-        >
-          <main
-            className="
-              min-h-screen
-              flex
-              items-center
-              justify-center
-              bg-black
-            "
-          >
-            <div
-              className="
-                text-center
-              "
-            >
-              <div
-                className="
-                  text-3xl
-                  font-black
-                  text-orange-500
-                "
-              >
+        <body className="bg-black text-white">
+          <main className="min-h-screen flex items-center justify-center bg-black">
+            <div className="text-center">
+              <div className="text-3xl font-black text-orange-500">
                 RideMate 🏍️
               </div>
 
-              <p
-                className="
-                  text-zinc-500
-                  mt-3
-                "
-              >
+              <p className="text-zinc-500 mt-3">
                 Checking access...
               </p>
             </div>
@@ -214,9 +152,7 @@ export default function RootLayout({
       </head>
 
       <body>
-        {!hideNavbar && (
-          <Navbar />
-        )}
+        {!hideNavbar && <Navbar />}
 
         {children}
       </body>
