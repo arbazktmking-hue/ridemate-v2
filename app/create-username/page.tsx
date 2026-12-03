@@ -36,7 +36,6 @@ export default function CreateUsername() {
         router.push("/login");
         return;
       }
-
       // Check whether this username already exists
       const usernameKey = cleanUsername.toLowerCase();
 
